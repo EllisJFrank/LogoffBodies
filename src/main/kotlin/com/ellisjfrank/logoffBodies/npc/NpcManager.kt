@@ -2,40 +2,48 @@ package com.ellisjfrank.logoffBodies.npc
 
 import com.ellisjfrank.logoffBodies.LogoffBodies
 import org.bukkit.Bukkit
+import org.bukkit.Chunk
+import org.bukkit.World
+import org.bukkit.entity.Mannequin
 import org.bukkit.entity.Player
 import org.slf4j.LoggerFactory
 import java.util.UUID
-
-const val NPC_LIFESPAN_MILLIS: Long = 60_000
 
 object NpcManager {
     private val logger = LoggerFactory.getLogger(LogoffBodies::class.simpleName)
     // Map of mannequin uuid to their Npc object
     private val trackedNpcs = mutableMapOf<UUID, Npc>()
+    var npcLifespanMillis: Long = 60_000
 
     fun replacePlayerWithNpc(player: Player) {
-        logger.info("Adding NPC")
+        logger.info("Adding log-off body")
+
+        // doesn't let player get added if
+        if (trackedNpcs.values.firstOrNull { npc -> npc.playerUUID == player.uniqueId } != null) {
+            logger.warn("Tried to add a log-off body that already exists (did not get added)")
+            return
+        }
 
         val npc = Npc.ofPlayer(player)
 
         npc.startLifespanTimer(
-            NPC_LIFESPAN_MILLIS,
+            npcLifespanMillis,
             onEndOfLifespan = {
                 removeNpc(npc)
             }
         )
 
-        logger.info("got npc name: ${npc.uuid}")
-
         trackedNpcs[npc.uuid] = npc
     }
 
     fun replaceNpcWithPlayer(player: Player) {
-        logger.info("Removing npc of player with name ${player.name}")
-        val npc = trackedNpcs.values.firstOrNull { npc -> player.name == npc.name }
+        val npc = trackedNpcs.values.firstOrNull { npc -> player.uniqueId == npc.playerUUID }
             ?: return
+
+        logger.info("replacing npc of player with name ${player.name}")
+
         npc.replaceNpcWithPlayer(player)
-        removeNpc(npc)
+        cleanupPlayerNPCs(player)
     }
 
     fun onNpcDeath(npcUUID: UUID) {
@@ -48,7 +56,6 @@ object NpcManager {
     }
 
     fun killPlayerIfNeeded(player: Player) {
-        // TODO: teleport player to location of npc death before killing
         if (!wasPlayerKilled(player.uniqueId)) return
 
         player.inventory.clear()
@@ -65,13 +72,33 @@ object NpcManager {
     // Clears npcs that were made by this plugin but might not be tracked
     // If the server crashes while log off bodies are present, they will come back untracked after the server restarts
     // and never be cleared, leading to a potential duping exploit
-    fun clearLeftoverNpcs() {
-        val server = Bukkit.getServer()
-        for (world in server.worlds) {
-            for (entity in world.entities) {
+    fun clearLeftoverNpcsInChunk(chunk: Chunk) {
+        var entitiesRemoved = 0
+        for (entity in chunk.entities) {
+            if (entity is Mannequin) {
+                // continue if this npc is tracked
+                val mannequin = entity
+                if (trackedNpcs.containsKey(mannequin.uniqueId)) {
+                    continue
+                }
+
                 if (Npc.isEntityNpc(entity)) {
+                    entitiesRemoved++
                     entity.remove()
                 }
+            }
+        }
+
+        if (entitiesRemoved > 0) {
+            logger.warn("There were leftover Log-off bodies that got cleared")
+        }
+    }
+
+    // removes all npcs of this player. Theoretically there should only be one, but this is safer
+    private fun cleanupPlayerNPCs(player: Player) {
+        for (npc in trackedNpcs.values) {
+            if ( player.uniqueId == npc.playerUUID ) {
+                removeNpc(npc)
             }
         }
     }
@@ -81,7 +108,7 @@ object NpcManager {
     }
 
     private fun removeNpc(npc: Npc) {
-        logger.info("Removed Npc")
+        logger.info("Removed log-off body")
 
         npc.remove()
         trackedNpcs.remove(npc.uuid)

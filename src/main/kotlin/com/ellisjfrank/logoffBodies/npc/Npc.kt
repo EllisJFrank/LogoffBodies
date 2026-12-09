@@ -19,6 +19,7 @@ import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.potion.PotionEffectType
+import org.slf4j.LoggerFactory
 import java.util.UUID
 
 class Npc(
@@ -68,9 +69,7 @@ class Npc(
     private suspend fun lifespanTimerJob(lifespanMillis: Long, onEndOfLifespan: () -> Unit) {
         delay(lifespanMillis)
         val plugin = Bukkit.getPluginManager().getPlugin(LogoffBodies::class.simpleName!!)!!
-        Bukkit.getScheduler().runTask(plugin) { _ ->
-            onEndOfLifespan()
-        }
+        Bukkit.getServer().scheduler.getMainThreadExecutor(plugin).execute(onEndOfLifespan)
     }
 
     companion object {
@@ -94,10 +93,13 @@ class Npc(
                 }
             }
 
+            val logoffBodiesProperty = ProfileProperty("LogoffBodies", "true")
+
             if (texturesProperty != null) {
                 val profile = ResolvableProfile
                     .resolvableProfile()
                     .addProperty(texturesProperty)
+                    .addProperty(logoffBodiesProperty)
                     .build()
 
                 mannequin.profile = profile
@@ -122,10 +124,6 @@ class Npc(
             // Remove invisibility after setting potion effects
             mannequin.removePotionEffect(PotionEffectType.INVISIBILITY)
 
-            // Marks the entity as created by this plugin, so that it can be deleted
-            // if it becomes untracked prematurely (in case of a server crash)
-            addPDCTag(mannequin)
-
 
             return Npc(
                 mannequin,
@@ -135,24 +133,18 @@ class Npc(
         }
 
         fun isEntityNpc(entity: Entity): Boolean {
-            return entity.persistentDataContainer.getOrDefault(
-                getPDCKey(),
-                PersistentDataType.BOOLEAN,
-                false,
-            )
-        }
+            if (entity !is Mannequin) {
+                return false
+            }
 
-        private fun addPDCTag(mannequin: Mannequin) {
-            mannequin.persistentDataContainer.set(
-                getPDCKey(),
-                PersistentDataType.BOOLEAN,
-                true
-            )
-        }
+            val mannequin: Mannequin = entity
 
-        private fun getPDCKey(): NamespacedKey {
-            val plugin = Bukkit.getPluginManager().getPlugin(LogoffBodies::class.simpleName!!)!!
-            return NamespacedKey(plugin, "LogoffBodiesTag")
+            val logOffBodiesProperty = mannequin
+                .profile
+                .properties()
+                .firstOrNull { property -> property.name == "LogoffBodies" && property.value == "true" }
+
+            return logOffBodiesProperty != null
         }
     }
 }

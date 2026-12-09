@@ -1,0 +1,3 @@
+root:
+  # Configures how long the log-off body will remain until it disappears in seconds
+  logoff-body-lifespan: 60
