@@ -7,8 +7,13 @@ import io.papermc.paper.persistence.PersistentDataKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bukkit.Bukkit
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Entity
@@ -30,14 +35,16 @@ class Npc(
 ) {
     val uuid = mannequin.uniqueId
     val name = mannequin.name
+    val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     fun startLifespanTimer(lifespanMillis: Long, onEndOfLifespan: () -> Unit) {
-        CoroutineScope(Dispatchers.Default).launch {
+        scope.launch {
             lifespanTimerJob(lifespanMillis, onEndOfLifespan)
         }
     }
 
     fun remove() {
+        scope.cancel()
         mannequin.remove()
     }
 
@@ -66,8 +73,9 @@ class Npc(
         remove()
     }
 
-    private suspend fun lifespanTimerJob(lifespanMillis: Long, onEndOfLifespan: () -> Unit) {
+    private suspend fun lifespanTimerJob(lifespanMillis: Long, onEndOfLifespan: () -> Unit) = coroutineScope {
         delay(lifespanMillis)
+        ensureActive()
         val plugin = Bukkit.getPluginManager().getPlugin(LogoffBodies::class.simpleName!!)!!
         Bukkit.getServer().scheduler.getMainThreadExecutor(plugin).execute(onEndOfLifespan)
     }
@@ -93,6 +101,8 @@ class Npc(
                 }
             }
 
+            // This property is to mark the entity as having been created by this plugin
+            // If the npc becomes untracked, clearLeftoverNpcsInChunk will recognize it by this tag and clear it
             val logoffBodiesProperty = ProfileProperty("LogoffBodies", "true")
 
             if (texturesProperty != null) {
