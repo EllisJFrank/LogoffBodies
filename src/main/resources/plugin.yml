@@ -1,0 +1,6 @@
+name: LogoffBodies
+version: '${version}'
+
+main: com.ellisjfrank.logoffBodies.LogoffBodies
+api-version: '26.3'
+load: POSTWORLD
